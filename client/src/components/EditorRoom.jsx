@@ -3,15 +3,36 @@ import { useNavigate, useParams } from "react-router-dom";
 import Editor from "@monaco-editor/react";
 import { useSocket } from "../hooks/useSocket";
 import { debounce } from "../utils/debounce";
+import { useTheme } from "../context/ThemeContext";
+
+const AVATAR_COLORS = [
+  "#5b7bd7", "#d75b8a", "#5bc7a0", "#c9a14e",
+  "#9b6dd7", "#d7815b", "#5bbdd7", "#7dd75b",
+];
+
+function getInitials(name) {
+  return name
+    .split(" ")
+    .map((w) => w[0])
+    .join("")
+    .toUpperCase()
+    .slice(0, 2);
+}
+
+function getAvatarColor(name) {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash);
+  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
+}
 
 export default function EditorRoom() {
   const { roomId } = useParams();
   const navigate = useNavigate();
+  const { theme, toggleTheme } = useTheme();
 
   const userName = sessionStorage.getItem("userName");
   const userId = sessionStorage.getItem("userId");
 
-  /* Redirect users who do not have identity or room info */
   useEffect(() => {
     if (!roomId || !userId || !userName) navigate("/", { replace: true });
   }, []);
@@ -19,7 +40,6 @@ export default function EditorRoom() {
   const { socketRef, safeEmit } = useSocket();
   const socket = socketRef.current;
 
-  /* ---------- Local State ---------- */
   const [users, setUsers] = useState([]);
   const [language, setLanguage] = useState("javascript");
   const [typing, setTyping] = useState("");
@@ -27,12 +47,12 @@ export default function EditorRoom() {
   const [userInput, setUserInput] = useState("");
   const [running, setRunning] = useState(false);
   const [copyMsg, setCopyMsg] = useState("");
+  const [connected, setConnected] = useState(false);
 
-  /* ---------- Editor references ---------- */
   const editorRef = useRef(null);
-  const lastKnownCode = useRef("// start code here");
+  const lastKnownCode = useRef("// start coding here\n");
+  const runTimeoutRef = useRef(null);
 
-  /* Debounced code update sending */
   const sendCodeUpdate = useRef(
     debounce((code) => {
       if (code !== lastKnownCode.current) {
@@ -43,18 +63,16 @@ export default function EditorRoom() {
     }, 200)
   ).current;
 
-  /* ---------- Socket Setup ---------- */
   useEffect(() => {
     if (!socket) return;
 
     const onConnect = () => {
+      setConnected(true);
       socket.emit("join", { roomId, userName, userId });
     };
 
-    /* Updated user list */
     socket.on("userJoined", (list) => setUsers(list));
 
-    /* Remote code update */
     socket.on("codeUpdate", (newCode) => {
       if (!editorRef.current) return;
       if (newCode === lastKnownCode.current) return;
@@ -73,33 +91,40 @@ export default function EditorRoom() {
       lastKnownCode.current = newCode;
     });
 
-    /* Remote language update */
     socket.on("languageUpdate", setLanguage);
 
-    /* Typing indicator */
     socket.on("userTyping", (name) => {
       setTyping(`${name.slice(0, 12)} is typing...`);
       setTimeout(() => setTyping(""), 1200);
     });
 
-    /* Output from backend */
     socket.on("codeResponse", (res) => {
+      clearTimeout(runTimeoutRef.current);
       setRunning(false);
-      setOutPut(res?.run?.output ?? "");
+
+      // For compiled languages (Java, C++), show compile errors if present
+      const compileOutput = res?.compile?.output || "";
+      const compileCode = res?.compile?.code;
+      const runOutput = res?.run?.output || "";
+
+      if (compileCode !== 0 && compileCode != null && compileOutput) {
+        setOutPut(compileOutput);
+      } else {
+        setOutPut(runOutput || compileOutput);
+      }
     });
 
-    /* Input sync from other users */
     socket.on("inputUpdate", (value) => {
       setUserInput(value);
     });
 
-    /* Ensure connection */
+    socket.on("disconnect", () => setConnected(false));
+
     if (!socket.connected) {
       socket.connect();
       socket.once("connect", onConnect);
     } else onConnect();
 
-    /* Cleanup listeners on component unmount */
     return () => {
       socket.off("userJoined");
       socket.off("codeUpdate");
@@ -107,35 +132,39 @@ export default function EditorRoom() {
       socket.off("userTyping");
       socket.off("codeResponse");
       socket.off("inputUpdate");
+      socket.off("disconnect");
     };
   }, []);
 
-  /* ---------- Editor Mount ---------- */
   const handleEditorMount = (ed) => {
     editorRef.current = ed;
     ed.setValue(lastKnownCode.current);
-
     ed.onDidChangeModelContent(() => {
       sendCodeUpdate(ed.getValue());
     });
   };
 
-  /* ---------- Copy Room ID ---------- */
   const copyRoom = async () => {
     await navigator.clipboard.writeText(roomId);
     setCopyMsg("Copied!");
     setTimeout(() => setCopyMsg(""), 1500);
   };
 
-  /* ---------- Leave Room ---------- */
   const leaveRoom = () => {
     safeEmit("leaveRoom");
     navigate("/", { replace: true });
   };
 
-  /* ---------- Run Code ---------- */
   const runCode = () => {
     setRunning(true);
+    setOutPut("");
+
+    clearTimeout(runTimeoutRef.current);
+    runTimeoutRef.current = setTimeout(() => {
+      setRunning(false);
+      setOutPut("Error: execution timed out. Please try again.");
+    }, 15000);
+
     safeEmit("compileCode", {
       code: editorRef.current?.getValue() ?? "",
       roomId,
@@ -145,109 +174,206 @@ export default function EditorRoom() {
     });
   };
 
+  const langLabel = { javascript: "JavaScript", python: "Python", java: "Java", cpp: "C++" };
+
   return (
     <div className="editor-root">
-      <div className="editor-grid" />
-
-      {/* Sidebar */}
-      <aside className="editor-sidebar">
-        <h2 className="side-heading">Room Info</h2>
-
-        <div className="side-box">
-          <div className="room-id-display">{roomId}</div>
-          <button className="side-btn" onClick={copyRoom}>Copy</button>
-          {copyMsg && <span className="copy-badge">{copyMsg}</span>}
-        </div>
-
-        <h3 className="side-heading">Users</h3>
-
-        <ul className="user-list">
-          {users.map((u) => (
-            <li key={u.userId} className="user-pill">
-              <span className="dot" />
-              <span className="name">{u.name}</span>
-
-              {u.userId === userId && (
-                <span style={{ color: "#8fb0ff", marginLeft: "6px" }}>
-                  (you)
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
-
-        <p className="typing-indicator">{typing}</p>
-
-        {/* Language selector */}
-        <select
-          className="lang-select no-gap"
-          value={language}
-          onChange={(e) => {
-            setLanguage(e.target.value);
-            safeEmit("languageChange", { roomId, language: e.target.value });
-          }}
-        >
-          <option value="javascript">JavaScript</option>
-          <option value="python">Python</option>
-          <option value="java">Java</option>
-          <option value="cpp">C++</option>
-        </select>
-
-        {/* Leave button */}
-        <button className="leave-btn no-gap" onClick={leaveRoom}>
-          Leave Room
-        </button>
-      </aside>
-
-      {/* Editor + Console */}
-      <main className="editor-main">
-        {/* Monaco editor */}
-        <div className="code-editor-box">
-          <Editor
-            height="100%"
-            defaultLanguage={language}
-            theme="vs-dark"
-            onMount={handleEditorMount}
-            options={{
-              minimap: { enabled: false },
-              fontSize: 15,
-              automaticLayout: true,
-              smoothScrolling: true,
-              scrollBeyondLastLine: false,
-            }}
-          />
-
-          {/* Floating run button inside editor */}
-          <button
-            className="run-btn floating-run"
-            onClick={runCode}
-            disabled={running}
-          >
-            {running ? "Running..." : "Run"}
+      {/* ── Top Header Bar ── */}
+      <header className="editor-header">
+        <div className="header-left">
+          <span className="header-logo">
+            <span className="logo-mark">&lt;/&gt;</span>
+            Edito
+          </span>
+          <span className="header-sep" />
+          <span className="header-room-label">Room</span>
+          <button className="header-room-id" onClick={copyRoom}>
+            {roomId.slice(0, 8)}…
+            <span className="copy-icon">📋</span>
           </button>
+          {copyMsg && <span className="header-copied">{copyMsg}</span>}
         </div>
 
-        {/* Input + Output console */}
-        <div className="console-section">
-          <textarea
-            className="console-input"
-            placeholder="Enter input..."
-            value={userInput}
-            onChange={(e) => {
-              const value = e.target.value;
-              setUserInput(value);
-              safeEmit("inputChange", { roomId, input: value });
-            }}
-          />
-
-          <textarea
-            className="console-output"
-            readOnly
-            placeholder="Output..."
-            value={outPut}
-          />
+        <div className="header-center">
+          {typing && <span className="header-typing">{typing}</span>}
         </div>
-      </main>
+
+        <div className="header-right">
+          <div className="header-avatars">
+            {users.slice(0, 5).map((u) => (
+              <div
+                key={u.userId}
+                className="avatar-circle"
+                style={{ background: getAvatarColor(u.name) }}
+                title={u.name}
+              >
+                {getInitials(u.name)}
+              </div>
+            ))}
+            {users.length > 5 && (
+              <div className="avatar-circle avatar-more">+{users.length - 5}</div>
+            )}
+          </div>
+          <span className={"conn-dot " + (connected ? "online" : "offline")} />
+          <button
+            className="theme-toggle"
+            onClick={toggleTheme}
+            title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+          >
+            {theme === "dark" ? (
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="5" />
+                <line x1="12" y1="1" x2="12" y2="3" />
+                <line x1="12" y1="21" x2="12" y2="23" />
+                <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+                <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+                <line x1="1" y1="12" x2="3" y2="12" />
+                <line x1="21" y1="12" x2="23" y2="12" />
+                <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+                <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+              </svg>
+            ) : (
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z" />
+              </svg>
+            )}
+          </button>
+          <button className="header-leave" onClick={leaveRoom}>Leave</button>
+        </div>
+      </header>
+
+      <div className="editor-body">
+        {/* ── Sidebar ── */}
+        <aside className="editor-sidebar">
+          <div className="sidebar-section">
+            <h3 className="side-heading">Collaborators</h3>
+            <ul className="user-list">
+              {users.map((u) => (
+                <li key={u.userId} className="user-pill">
+                  <div
+                    className="avatar-sm"
+                    style={{ background: getAvatarColor(u.name) }}
+                  >
+                    {getInitials(u.name)}
+                  </div>
+                  <span className="name">{u.name}</span>
+                  {u.userId === userId && (
+                    <span className="you-badge">you</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="sidebar-section">
+            <h3 className="side-heading">Language</h3>
+            <select
+              className="lang-select"
+              value={language}
+              onChange={(e) => {
+                setLanguage(e.target.value);
+                safeEmit("languageChange", { roomId, language: e.target.value });
+              }}
+            >
+              <option value="javascript">JavaScript</option>
+              <option value="python">Python</option>
+              <option value="java">Java</option>
+              <option value="cpp">C++</option>
+            </select>
+          </div>
+
+          <div className="sidebar-section">
+            <h3 className="side-heading">Room ID</h3>
+            <div className="room-id-display">{roomId}</div>
+            <button className="side-btn" onClick={copyRoom}>
+              {copyMsg || "Copy Room ID"}
+            </button>
+          </div>
+
+          <button className="leave-btn" onClick={leaveRoom}>
+            Leave Room
+          </button>
+        </aside>
+
+        {/* ── Main Editor Area ── */}
+        <main className="editor-main">
+          {/* Toolbar */}
+          <div className="editor-toolbar">
+            <div className="toolbar-left">
+              <span className="toolbar-file-icon">📄</span>
+              <span className="toolbar-filename">main.{language === "javascript" ? "js" : language === "python" ? "py" : language === "java" ? "java" : "cpp"}</span>
+              <span className="toolbar-lang-badge">{langLabel[language]}</span>
+            </div>
+            <div className="toolbar-right">
+              <button
+                className="run-btn"
+                onClick={runCode}
+                disabled={running}
+              >
+                <span className="run-icon">{running ? "⏳" : "▶"}</span>
+                {running ? "Running…" : "Run Code"}
+              </button>
+            </div>
+          </div>
+
+          {/* Monaco editor */}
+          <div className="code-editor-box">
+            <Editor
+              height="100%"
+              defaultLanguage={language}
+              language={language}
+              theme={theme === "dark" ? "vs-dark" : "vs"}
+              onMount={handleEditorMount}
+              options={{
+                minimap: { enabled: false },
+                fontSize: 14,
+                automaticLayout: true,
+                smoothScrolling: true,
+                scrollBeyondLastLine: false,
+                padding: { top: 12 },
+                lineNumbersMinChars: 3,
+                renderLineHighlight: "gutter",
+              }}
+            />
+          </div>
+
+          {/* Input + Output console */}
+          <div className="console-section">
+            <div className="console-pane">
+              <div className="console-label">Input</div>
+              <textarea
+                className="console-input"
+                placeholder="stdin…"
+                value={userInput}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setUserInput(value);
+                  safeEmit("inputChange", { roomId, input: value });
+                }}
+              />
+            </div>
+            <div className="console-pane">
+              <div className="console-label">Output</div>
+              <textarea
+                className="console-output"
+                readOnly
+                placeholder="stdout…"
+                value={outPut}
+              />
+            </div>
+          </div>
+        </main>
+      </div>
+
+      {/* ── Status Bar ── */}
+      <footer className="status-bar">
+        <span className="status-item">
+          <span className={"status-dot " + (connected ? "online" : "offline")} />
+          {connected ? "Connected" : "Disconnected"}
+        </span>
+        <span className="status-item">{langLabel[language]}</span>
+        <span className="status-item">{users.length} user{users.length !== 1 ? "s" : ""} online</span>
+      </footer>
     </div>
   );
 }
