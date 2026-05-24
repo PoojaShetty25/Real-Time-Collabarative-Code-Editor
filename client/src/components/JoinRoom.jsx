@@ -96,7 +96,7 @@ export default function JoinPage() {
 
         <div className="nav-right">
           <a
-            href="https://github.com"
+            href="https://github.com/Mayuurrr/Edito"
             target="_blank"
             rel="noopener noreferrer"
             className="nav-icon-link"
