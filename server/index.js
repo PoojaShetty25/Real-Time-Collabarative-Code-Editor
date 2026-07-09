@@ -125,6 +125,9 @@ const io = new Server(server, {
   },
 });
 
+const PISTON_URL = process.env.PISTON_URL || "";
+const PISTON_TOKEN = process.env.PISTON_TOKEN || "";
+
 io.on("connection", (socket) => {
   console.log(`[SOCKET] Client connected: ${socket.id}`);
 
@@ -274,14 +277,46 @@ io.on("connection", (socket) => {
     console.log(`[COMPILER] Room ${roomId} requested execution for language: ${pistonLang}`);
 
     try {
-      const response = await axios.post("https://emkc.org/api/v2/piston/execute", {
-        language: pistonLang,
-        version: version || "*",
-        files: [{ content: code }],
-        stdin: input || "",
-      });
+      if (PISTON_URL) {
+        // Option A: Use custom Piston instance
+        const headers = {};
+        if (PISTON_TOKEN) {
+          headers["Authorization"] = PISTON_TOKEN;
+        }
 
-      io.to(roomId).emit("codeResponse", response.data);
+        const response = await axios.post(PISTON_URL, {
+          language: pistonLang,
+          version: version || "*",
+          files: [{ content: code }],
+          stdin: input || "",
+        }, { headers });
+
+        io.to(roomId).emit("codeResponse", response.data);
+      } else {
+        // Option B: Use Wandbox API (Free, no-auth, highly stable fallback)
+        const wandboxCompilerMap = {
+          javascript: "nodejs-20.17.0",
+          python: "cpython-3.12.7",
+          cpp: "gcc-13.2.0",
+          java: "openjdk-jdk-21+35"
+        };
+        const compiler = wandboxCompilerMap[language];
+        if (!compiler) {
+          throw new Error(`Unsupported compiler language: ${language}`);
+        }
+
+        const response = await axios.post("https://wandbox.org/api/compile.json", {
+          compiler,
+          code,
+          stdin: input || ""
+        });
+
+        // Normalize Wandbox output to match Piston's `{ run: { output } }`
+        const output = response.data.program_message || response.data.compiler_message || response.data.program_error || "";
+        io.to(roomId).emit("codeResponse", {
+          run: { output }
+        });
+      }
     } catch (err) {
       console.error(`[COMPILER] Error during compilation in room ${roomId}:`, err.message);
       io.to(roomId).emit("codeResponse", {
