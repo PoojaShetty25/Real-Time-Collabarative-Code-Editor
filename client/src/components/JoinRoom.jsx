@@ -1,36 +1,64 @@
-import React, { useState, useRef } from "react";
+import React, { useState } from "react";
 import { v4 as uuid } from "uuid";
 import { useNavigate } from "react-router-dom";
 import { useTheme } from "../context/ThemeContext";
 
 const FEATURES = [
   {
-    icon: "⚡",
+    icon: (
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+      </svg>
+    ),
     title: "Real-time Sync",
     desc: "See changes instantly as your team types. Every keystroke is synced in milliseconds across all connected users.",
   },
   {
-    icon: "🌐",
+    icon: (
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <polyline points="16 18 22 12 16 6"></polyline>
+        <polyline points="8 6 2 12 8 18"></polyline>
+      </svg>
+    ),
     title: "Multi-Language",
     desc: "Write in JavaScript, Python, Java, or C++. Switch languages on the fly with full syntax highlighting.",
   },
   {
-    icon: "▶",
+    icon: (
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <polygon points="5 3 19 12 5 21 5 3"></polygon>
+      </svg>
+    ),
     title: "Live Execution",
     desc: "Run your code directly in the browser with shared input/output. Debug together in real time.",
   },
   {
-    icon: "🔗",
+    icon: (
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+      </svg>
+    ),
     title: "Instant Rooms",
     desc: "Create a room and share the ID. No sign-up, no setup — just paste the link and start coding.",
   },
   {
-    icon: "🔒",
+    icon: (
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+        <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+      </svg>
+    ),
     title: "Private Sessions",
     desc: "Each room is isolated and secure. Only people with the room ID can access your coding session.",
   },
   {
-    icon: "📱",
+    icon: (
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect>
+        <line x1="12" y1="18" x2="12.01" y2="18"></line>
+      </svg>
+    ),
     title: "Works Everywhere",
     desc: "Built with responsive design. Code from your desktop, tablet, or any modern browser.",
   },
@@ -51,7 +79,6 @@ const STATS = [
 
 export default function JoinPage() {
   const navigate = useNavigate();
-  const joinRef = useRef(null);
   const { theme, toggleTheme } = useTheme();
 
   const [roomId, setRoomId] = useState("");
@@ -73,25 +100,20 @@ export default function JoinPage() {
     navigate(`/room/${roomId}`);
   };
 
-  const scrollToJoin = () => {
-    joinRef.current?.scrollIntoView({ behavior: "smooth" });
-  };
-
   return (
     <div className="landing-page">
       {/* ── Navbar ── */}
       <nav className="landing-nav">
         <div className="nav-left">
-          <span className="nav-logo">
+          <span className="nav-logo" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>
             <span className="logo-mark">&lt;/&gt;</span>
-            Edito
+            Edito<span style={{ color: "var(--success)" }}>.</span>
           </span>
         </div>
 
         <div className="nav-center">
           <a href="#features" className="nav-link">Features</a>
           <a href="#how-it-works" className="nav-link">How it Works</a>
-          <a href="#join" className="nav-link">Get Started</a>
         </div>
 
         <div className="nav-right">
@@ -129,14 +151,16 @@ export default function JoinPage() {
               </svg>
             )}
           </button>
-          <button className="nav-cta" onClick={scrollToJoin}>Start Coding →</button>
         </div>
       </nav>
 
       {/* ── Hero ── */}
       <section className="hero">
         <div className="hero-content">
-          <div className="hero-badge">✨ Real-time collaborative editor</div>
+          <div className="hero-badge">
+            <span className="status-dot online" style={{ display: "inline-block", width: "6px", height: "6px", borderRadius: "50%", background: "var(--success)", marginRight: "6px" }} />
+            Real-time collaborative editor
+          </div>
           <h1 className="hero-title">
             Code together,<br />
             <span className="hero-accent">build faster.</span>
@@ -147,38 +171,46 @@ export default function JoinPage() {
             create a room and start writing code with your team in seconds.
           </p>
           <div className="hero-actions">
-            <button className="btn-primary" onClick={scrollToJoin}>
-              Start Coding →
-            </button>
-            <a href="#features" className="btn-ghost">Explore Features</a>
+            <a href="#features" className="btn-secondary">Explore Features</a>
           </div>
         </div>
 
         <div className="hero-visual">
-          <div className="code-preview">
-            <div className="code-preview-bar">
-              <div className="preview-dots">
-                <span className="preview-dot red" />
-                <span className="preview-dot yellow" />
-                <span className="preview-dot green" />
-              </div>
-              <span className="preview-tab">main.js</span>
-              <span className="preview-tab dim">styles.css</span>
-            </div>
-            <pre className="code-preview-body">
-              <code>
-{`function fibonacci(n) {
-  if (n <= 1) return n;
-  return fibonacci(n - 1)
-       + fibonacci(n - 2);
-}
+          <div className="join-card enhanced spacing-fix" style={{ width: "100%", maxWidth: "380px" }}>
+            <h2 className="join-heading">Join a Room</h2>
+            <p className="join-subheading">Enter a Room ID or generate a new one.</p>
 
-console.log(fibonacci(10));
-// → 55`}
-              </code>
-            </pre>
-            <div className="preview-cursor" />
-            <div className="preview-collab-cursor" />
+            <div className="field-block">
+              <label>Room ID</label>
+              <div className="input-row">
+                <input
+                  type="text"
+                  placeholder="Paste a Room ID"
+                  value={roomId}
+                  onChange={(e) => setRoomId(e.target.value)}
+                />
+                <button className="btn-secondary" onClick={createRoom}>
+                  Generate
+                </button>
+              </div>
+            </div>
+
+            <div className="field-block">
+              <label>Display Name</label>
+              <input
+                type="text"
+                placeholder="What should others call you?"
+                value={userName}
+                onChange={(e) => setUserName(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && joinRoom()}
+              />
+            </div>
+
+            {error && <p className="error-msg">{error}</p>}
+
+            <button className="btn-primary full-width" onClick={joinRoom}>
+              Enter Room →
+            </button>
           </div>
         </div>
       </section>
@@ -232,68 +264,13 @@ console.log(fibonacci(10));
         </div>
       </section>
 
-      {/* ── CTA / Join Section ── */}
-      <section className="join-section" id="join" ref={joinRef}>
-        <div className="join-wrapper">
-          <div className="join-info">
-            <h2 className="join-info-title">Ready to start coding?</h2>
-            <p className="join-info-desc">
-              Create a room or enter an existing Room ID to join your team.
-              No account needed — just jump in and code.
-            </p>
-            <ul className="join-checklist">
-              <li><span className="check-icon">✓</span> No sign-up or login</li>
-              <li><span className="check-icon">✓</span> Instant room creation</li>
-              <li><span className="check-icon">✓</span> Real-time sync across all users</li>
-              <li><span className="check-icon">✓</span> Run code with shared I/O</li>
-            </ul>
-          </div>
-          <div className="join-card enhanced spacing-fix">
-            <h2 className="join-heading">Join a Room</h2>
-            <p className="join-subheading">Enter a Room ID or generate a new one.</p>
-
-            <div className="field-block">
-              <label>Room ID</label>
-              <div className="input-row">
-                <input
-                  type="text"
-                  placeholder="Paste a Room ID"
-                  value={roomId}
-                  onChange={(e) => setRoomId(e.target.value)}
-                />
-                <button className="btn-secondary" onClick={createRoom}>
-                  Generate
-                </button>
-              </div>
-            </div>
-
-            <div className="field-block">
-              <label>Display Name</label>
-              <input
-                type="text"
-                placeholder="What should others call you?"
-                value={userName}
-                onChange={(e) => setUserName(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && joinRoom()}
-              />
-            </div>
-
-            {error && <p className="error-msg">{error}</p>}
-
-            <button className="btn-primary full-width" onClick={joinRoom}>
-              Enter Room →
-            </button>
-          </div>
-        </div>
-      </section>
-
       {/* ── Footer ── */}
       <footer className="landing-footer">
         <div className="footer-main">
           <div className="footer-brand">
-            <span className="footer-logo">
+            <span className="footer-logo" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>
               <span className="logo-mark">&lt;/&gt;</span>
-              Edito
+              Edito<span style={{ color: "var(--success)" }}>.</span>
             </span>
             <p className="footer-tagline">
               A lightweight, real-time collaborative code editor for developers.
@@ -317,7 +294,6 @@ console.log(fibonacci(10));
             <h4 className="footer-col-title">Product</h4>
             <a href="#features" className="footer-link">Features</a>
             <a href="#how-it-works" className="footer-link">How it Works</a>
-            <a href="#join" className="footer-link">Get Started</a>
           </div>
 
           <div className="footer-col">

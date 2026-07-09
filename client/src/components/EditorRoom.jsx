@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import Editor from "@monaco-editor/react";
-import { useSocket } from "../hooks/useSocket";
+import { useSocket } from "../context/SocketContext";
 import { debounce } from "../utils/debounce";
 import { useTheme } from "../context/ThemeContext";
 
@@ -37,8 +37,7 @@ export default function EditorRoom() {
     if (!roomId || !userId || !userName) navigate("/", { replace: true });
   }, []);
 
-  const { socketRef, safeEmit } = useSocket();
-  const socket = socketRef.current;
+  const { socket, connected, safeEmit } = useSocket();
 
   const [users, setUsers] = useState([]);
   const [language, setLanguage] = useState("javascript");
@@ -47,7 +46,6 @@ export default function EditorRoom() {
   const [userInput, setUserInput] = useState("");
   const [running, setRunning] = useState(false);
   const [copyMsg, setCopyMsg] = useState("");
-  const [connected, setConnected] = useState(false);
 
   const editorRef = useRef(null);
   const lastKnownCode = useRef("// start coding here\n");
@@ -63,17 +61,13 @@ export default function EditorRoom() {
     }, 200)
   ).current;
 
+  // 1. Manage socket event listeners
   useEffect(() => {
     if (!socket) return;
 
-    const onConnect = () => {
-      setConnected(true);
-      socket.emit("join", { roomId, userName, userId });
-    };
-
-    socket.on("userJoined", (list) => setUsers(list));
-
-    socket.on("codeUpdate", (newCode) => {
+    const handleUserJoined = (list) => setUsers(list);
+    
+    const handleCodeUpdate = (newCode) => {
       if (!editorRef.current) return;
       if (newCode === lastKnownCode.current) return;
 
@@ -89,20 +83,19 @@ export default function EditorRoom() {
 
       ed.setPosition(pos);
       lastKnownCode.current = newCode;
-    });
+    };
 
-    socket.on("languageUpdate", setLanguage);
+    const handleLanguageUpdate = (lang) => setLanguage(lang);
 
-    socket.on("userTyping", (name) => {
+    const handleUserTyping = (name) => {
       setTyping(`${name.slice(0, 12)} is typing...`);
       setTimeout(() => setTyping(""), 1200);
-    });
+    };
 
-    socket.on("codeResponse", (res) => {
+    const handleCodeResponse = (res) => {
       clearTimeout(runTimeoutRef.current);
       setRunning(false);
 
-      // For compiled languages (Java, C++), show compile errors if present
       const compileOutput = res?.compile?.output || "";
       const compileCode = res?.compile?.code;
       const runOutput = res?.run?.output || "";
@@ -112,29 +105,36 @@ export default function EditorRoom() {
       } else {
         setOutPut(runOutput || compileOutput);
       }
-    });
+    };
 
-    socket.on("inputUpdate", (value) => {
+    const handleInputUpdate = (value) => {
       setUserInput(value);
-    });
+    };
 
-    socket.on("disconnect", () => setConnected(false));
-
-    if (!socket.connected) {
-      socket.connect();
-      socket.once("connect", onConnect);
-    } else onConnect();
+    socket.on("userJoined", handleUserJoined);
+    socket.on("codeUpdate", handleCodeUpdate);
+    socket.on("languageUpdate", handleLanguageUpdate);
+    socket.on("userTyping", handleUserTyping);
+    socket.on("codeResponse", handleCodeResponse);
+    socket.on("inputUpdate", handleInputUpdate);
 
     return () => {
-      socket.off("userJoined");
-      socket.off("codeUpdate");
-      socket.off("languageUpdate");
-      socket.off("userTyping");
-      socket.off("codeResponse");
-      socket.off("inputUpdate");
-      socket.off("disconnect");
+      socket.off("userJoined", handleUserJoined);
+      socket.off("codeUpdate", handleCodeUpdate);
+      socket.off("languageUpdate", handleLanguageUpdate);
+      socket.off("userTyping", handleUserTyping);
+      socket.off("codeResponse", handleCodeResponse);
+      socket.off("inputUpdate", handleInputUpdate);
     };
-  }, []);
+  }, [socket]);
+
+  // 2. Automatically join/rejoin room on connection status change
+  useEffect(() => {
+    if (socket && connected && roomId && userName && userId) {
+      console.log(`[EditorRoom] Connected to server. Emitting join for room: ${roomId}`);
+      socket.emit("join", { roomId, userName, userId });
+    }
+  }, [socket, connected, roomId, userName, userId]);
 
   const handleEditorMount = (ed) => {
     editorRef.current = ed;
@@ -181,15 +181,18 @@ export default function EditorRoom() {
       {/* ── Top Header Bar ── */}
       <header className="editor-header">
         <div className="header-left">
-          <span className="header-logo">
+          <span className="header-logo" onClick={leaveRoom}>
             <span className="logo-mark">&lt;/&gt;</span>
-            Edito
+            Edito<span style={{ color: "var(--success)" }}>.</span>
           </span>
           <span className="header-sep" />
           <span className="header-room-label">Room</span>
           <button className="header-room-id" onClick={copyRoom}>
             {roomId.slice(0, 8)}…
-            <span className="copy-icon">📋</span>
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ marginLeft: "4px", display: "inline-block", verticalAlign: "middle" }}>
+              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+            </svg>
           </button>
           {copyMsg && <span className="header-copied">{copyMsg}</span>}
         </div>
@@ -249,14 +252,17 @@ export default function EditorRoom() {
             <h3 className="side-heading">Collaborators</h3>
             <ul className="user-list">
               {users.map((u) => (
-                <li key={u.userId} className="user-pill">
+                <li key={u.userId} className={`user-pill ${u.isOnline === false ? "offline" : ""}`}>
                   <div
                     className="avatar-sm"
                     style={{ background: getAvatarColor(u.name) }}
                   >
                     {getInitials(u.name)}
                   </div>
-                  <span className="name">{u.name}</span>
+                  <span className="name">
+                    {u.name}
+                    {u.isOnline === false && <span className="offline-lbl"> (offline)</span>}
+                  </span>
                   {u.userId === userId && (
                     <span className="you-badge">you</span>
                   )}
@@ -281,18 +287,6 @@ export default function EditorRoom() {
               <option value="cpp">C++</option>
             </select>
           </div>
-
-          <div className="sidebar-section">
-            <h3 className="side-heading">Room ID</h3>
-            <div className="room-id-display">{roomId}</div>
-            <button className="side-btn" onClick={copyRoom}>
-              {copyMsg || "Copy Room ID"}
-            </button>
-          </div>
-
-          <button className="leave-btn" onClick={leaveRoom}>
-            Leave Room
-          </button>
         </aside>
 
         {/* ── Main Editor Area ── */}
@@ -300,7 +294,10 @@ export default function EditorRoom() {
           {/* Toolbar */}
           <div className="editor-toolbar">
             <div className="toolbar-left">
-              <span className="toolbar-file-icon">📄</span>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ opacity: 0.6, marginRight: "4px", display: "inline-block", verticalAlign: "middle" }}>
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                <polyline points="14 2 14 8 20 8"></polyline>
+              </svg>
               <span className="toolbar-filename">main.{language === "javascript" ? "js" : language === "python" ? "py" : language === "java" ? "java" : "cpp"}</span>
               <span className="toolbar-lang-badge">{langLabel[language]}</span>
             </div>
@@ -310,7 +307,22 @@ export default function EditorRoom() {
                 onClick={runCode}
                 disabled={running}
               >
-                <span className="run-icon">{running ? "⏳" : "▶"}</span>
+                {running ? (
+                  <svg className="animate-spin" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: "6px", display: "inline-block", verticalAlign: "middle" }}>
+                    <line x1="12" y1="2" x2="12" y2="6"></line>
+                    <line x1="12" y1="18" x2="12" y2="22"></line>
+                    <line x1="4.93" y1="4.93" x2="7.76" y2="7.76"></line>
+                    <line x1="16.24" y1="16.24" x2="19.07" y2="19.07"></line>
+                    <line x1="2" y1="12" x2="6" y2="12"></line>
+                    <line x1="18" y1="12" x2="22" y2="12"></line>
+                    <line x1="4.93" y1="19.07" x2="7.76" y2="16.24"></line>
+                    <line x1="16.24" y1="7.76" x2="19.07" y2="4.93"></line>
+                  </svg>
+                ) : (
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" style={{ marginRight: "6px", display: "inline-block", verticalAlign: "middle" }}>
+                    <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                  </svg>
+                )}
                 {running ? "Running…" : "Run Code"}
               </button>
             </div>

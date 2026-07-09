@@ -3,46 +3,60 @@ import express from "express";
 import http from "http";
 import { Server } from "socket.io";
 import axios from "axios";
+import cors from "cors";
+import helmet from "helmet";
+import { RoomDatabase } from "./db.js";
+
+// Initialize the database
+await RoomDatabase.init();
 
 const app = express();
 const server = http.createServer(app);
 
+const PORT = process.env.PORT || 5000;
 const CORS_ORIGIN = process.env.CORS_ORIGIN || "http://localhost:5173";
 
-const rooms = new Map();
-
-const io = new Server(server, {
-  cors: {
+// Enable production security middleware
+app.use(helmet());
+app.use(
+  cors({
     origin: CORS_ORIGIN,
     methods: ["GET", "POST"],
-  },
-});
+    credentials: true,
+  })
+);
+app.use(express.json());
 
-// CORS headers for Express routes
-app.use((req, res, next) => {
-  res.setHeader("Access-Control-Allow-Origin", CORS_ORIGIN);
-  res.setHeader("Access-Control-Allow-Methods", "GET, POST");
-  next();
-});
-
+// Health Check API
 app.get("/health", (req, res) => {
-  res.json({ status: "ok", rooms: rooms.size });
+  res.json({
+    status: "ok",
+    rooms: rooms.size,
+    uptime: process.uptime(),
+  });
 });
 
 /*
-  ROOM STRUCTURE
+  ROOM STRUCTURE IN MEMORY
 
   rooms = Map(
     roomId -> {
-      users: Map(userId -> { userId, name, socketId }),
+      users: Map(userId -> { userId, name, socketId, isOnline }),
       code: string,
       language: string,
       input: string
     }
   )
 */
+const rooms = new Map();
 
-// Piston accepts these identifiers directly: javascript, python, java, cpp
+// Save Queue for Debounced writes to file system
+const saveQueue = new Map();
+
+// Active Disconnect Grace Timers (userId -> { timeoutId, roomId, socketId })
+const disconnectTimers = new Map();
+
+// Piston language support
 const LANGUAGE_MAP = {
   javascript: "javascript",
   python: "python",
@@ -50,6 +64,31 @@ const LANGUAGE_MAP = {
   cpp: "cpp",
 };
 
+/**
+ * Debounces room save operations to prevent hammering disk I/O on every keypress.
+ */
+function queueRoomSave(roomId) {
+  if (saveQueue.has(roomId)) return;
+
+  const timeoutId = setTimeout(async () => {
+    saveQueue.delete(roomId);
+    const room = rooms.get(roomId);
+    if (room) {
+      await RoomDatabase.saveRoom(roomId, {
+        code: room.code,
+        language: room.language,
+        input: room.input,
+      });
+      console.log(`[DB] Room ${roomId} written to disk.`);
+    }
+  }, 3000); // 3-second debounce window
+
+  saveQueue.set(roomId, timeoutId);
+}
+
+/**
+ * Removes user from a room if they did not reconnect within the grace period.
+ */
 function removeUserFromRoom(socket, roomId, userId) {
   if (!roomId || !userId) return;
 
@@ -59,31 +98,41 @@ function removeUserFromRoom(socket, roomId, userId) {
   const user = room.users.get(userId);
   if (!user) return;
 
-  // Only remove if the socketId matches — prevents a reconnected
-  // user from being deleted when the old socket's disconnect fires.
-  if (user.socketId !== socket.id) return;
+  // If user is online again, do not remove
+  if (user.isOnline) return;
 
   room.users.delete(userId);
   io.to(roomId).emit("userJoined", Array.from(room.users.values()));
 
-  if (room.users.size === 0) {
-    rooms.delete(roomId);
-    console.log(`Room ${roomId} deleted (empty).`);
-  } else {
-    console.log(`User ${userId} left room ${roomId}. Remaining: ${room.users.size}`);
-  }
+  console.log(`[ROOM] User ${userId} removed from room ${roomId} (grace period expired).`);
 
-  socket.leave(roomId);
+  if (room.users.size === 0) {
+    // Save immediately and clean memory
+    if (saveQueue.has(roomId)) {
+      clearTimeout(saveQueue.get(roomId));
+      saveQueue.delete(roomId);
+    }
+    RoomDatabase.saveRoom(roomId, room);
+    rooms.delete(roomId);
+    console.log(`[ROOM] Room ${roomId} unloaded from memory (empty).`);
+  }
 }
 
+const io = new Server(server, {
+  cors: {
+    origin: CORS_ORIGIN,
+    methods: ["GET", "POST"],
+  },
+});
+
 io.on("connection", (socket) => {
-  console.log("User connected:", socket.id);
+  console.log(`[SOCKET] Client connected: ${socket.id}`);
 
   let currentRoom = null;
   let currentUserId = null;
 
   // ── Join Room ──
-  socket.on("join", ({ roomId, userName, userId }) => {
+  socket.on("join", async ({ roomId, userName, userId }) => {
     if (!roomId || !userName || !userId) {
       socket.emit("error", "Missing roomId, userName, or userId");
       return;
@@ -94,32 +143,56 @@ io.on("connection", (socket) => {
 
     socket.join(roomId);
 
+    // Cancel any active disconnect timer for this user (reconnection success)
+    if (disconnectTimers.has(userId)) {
+      const pending = disconnectTimers.get(userId);
+      clearTimeout(pending.timeoutId);
+      disconnectTimers.delete(userId);
+      console.log(`[SOCKET] User ${userId} reconnected to room ${roomId}.`);
+    }
+
     if (!rooms.has(roomId)) {
-      rooms.set(roomId, {
-        users: new Map(),
-        code: "// start coding here\n",
-        language: "javascript",
-        input: "",
-      });
+      // Try to load room from file-based persistence
+      const dbRoom = await RoomDatabase.loadRoom(roomId);
+      if (dbRoom) {
+        rooms.set(roomId, {
+          users: new Map(),
+          code: dbRoom.code,
+          language: dbRoom.language,
+          input: dbRoom.input,
+        });
+        console.log(`[DB] Room ${roomId} restored from storage.`);
+      } else {
+        // Initialize fresh room
+        rooms.set(roomId, {
+          users: new Map(),
+          code: "// start coding here\n",
+          language: "javascript",
+          input: "",
+        });
+        console.log(`[ROOM] Created new room ${roomId}.`);
+      }
     }
 
     const room = rooms.get(roomId);
 
+    // Set user as active and online
     room.users.set(userId, {
       userId,
       name: userName,
       socketId: socket.id,
+      isOnline: true,
     });
 
-    // Send current room state to the joining user
+    // Send latest state to the joining user
     socket.emit("codeUpdate", room.code);
     socket.emit("languageUpdate", room.language);
     socket.emit("inputUpdate", room.input);
 
-    // Notify everyone about the updated participant list
+    // Broadcast updated participant list
     io.to(roomId).emit("userJoined", Array.from(room.users.values()));
 
-    console.log(`User ${userId} joined room ${roomId}. Total users: ${room.users.size}`);
+    console.log(`[ROOM] User ${userName} (${userId}) joined room ${roomId}. Total users: ${room.users.size}`);
   });
 
   // ── Code Change ──
@@ -129,6 +202,7 @@ io.on("connection", (socket) => {
 
     room.code = code;
     socket.to(roomId).emit("codeUpdate", code);
+    queueRoomSave(roomId);
   });
 
   // ── Language Change ──
@@ -138,6 +212,7 @@ io.on("connection", (socket) => {
 
     room.language = language;
     socket.to(roomId).emit("languageUpdate", language);
+    queueRoomSave(roomId);
   });
 
   // ── Input Sync ──
@@ -147,6 +222,7 @@ io.on("connection", (socket) => {
 
     room.input = input;
     socket.to(roomId).emit("inputUpdate", input);
+    queueRoomSave(roomId);
   });
 
   // ── Typing Indicator ──
@@ -160,24 +236,42 @@ io.on("connection", (socket) => {
     socket.to(roomId).emit("userTyping", user.name);
   });
 
-  // ── Leave Room ──
+  // ── Leave Room (Explicit) ──
   socket.on("leaveRoom", () => {
-    removeUserFromRoom(socket, currentRoom, currentUserId);
+    console.log(`[ROOM] User ${currentUserId} explicitly left room ${currentRoom}`);
+    
+    if (currentRoom && currentUserId) {
+      if (disconnectTimers.has(currentUserId)) {
+        clearTimeout(disconnectTimers.get(currentUserId).timeoutId);
+        disconnectTimers.delete(currentUserId);
+      }
+
+      const room = rooms.get(currentRoom);
+      if (room) {
+        const user = room.users.get(currentUserId);
+        if (user) {
+          user.isOnline = false;
+          removeUserFromRoom(socket, currentRoom, currentUserId);
+        }
+      }
+    }
+
     currentRoom = null;
     currentUserId = null;
   });
 
-  // ── Code Compilation (Piston API) ──
+  // ── Code Compilation ──
   socket.on("compileCode", async ({ code, roomId, language, version, input }) => {
     const room = rooms.get(roomId);
     if (!room) {
       socket.emit("codeResponse", {
-        run: { output: "Error: room not found. Please rejoin." },
+        run: { output: "Error: Room session not found. Please rejoin." },
       });
       return;
     }
 
     const pistonLang = LANGUAGE_MAP[language] || language;
+    console.log(`[COMPILER] Room ${roomId} requested execution for language: ${pistonLang}`);
 
     try {
       const response = await axios.post("https://emkc.org/api/v2/piston/execute", {
@@ -189,7 +283,7 @@ io.on("connection", (socket) => {
 
       io.to(roomId).emit("codeResponse", response.data);
     } catch (err) {
-      console.error("Compilation error:", err.message);
+      console.error(`[COMPILER] Error during compilation in room ${roomId}:`, err.message);
       io.to(roomId).emit("codeResponse", {
         run: { output: `Error: ${err.message}` },
       });
@@ -198,23 +292,70 @@ io.on("connection", (socket) => {
 
   // ── Disconnect ──
   socket.on("disconnect", () => {
-    console.log("User disconnected:", socket.id);
-    removeUserFromRoom(socket, currentRoom, currentUserId);
+    console.log(`[SOCKET] Client disconnected: ${socket.id} (user: ${currentUserId})`);
+
+    if (currentRoom && currentUserId) {
+      const room = rooms.get(currentRoom);
+      if (room) {
+        const user = room.users.get(currentUserId);
+        if (user && user.socketId === socket.id) {
+          // Mark user as offline in active room list
+          user.isOnline = false;
+          io.to(currentRoom).emit("userJoined", Array.from(room.users.values()));
+          
+          // Clear any duplicate timer
+          if (disconnectTimers.has(currentUserId)) {
+            clearTimeout(disconnectTimers.get(currentUserId).timeoutId);
+          }
+
+          // Start 10-second grace period for reconnection
+          const timeoutId = setTimeout(() => {
+            disconnectTimers.delete(currentUserId);
+            removeUserFromRoom(socket, currentRoom, currentUserId);
+          }, 10000);
+
+          disconnectTimers.set(currentUserId, {
+            timeoutId,
+            roomId: currentRoom,
+            socketId: socket.id,
+          });
+          
+          console.log(`[SOCKET] User ${currentUserId} went offline. Grace period started.`);
+        }
+      }
+    }
   });
 });
 
-// ── Graceful Shutdown ──
-function shutdown() {
-  console.log("Shutting down…");
+// ── Graceful Shutdown Handler ──
+async function shutdown() {
+  console.log("\n[SERVER] Shutting down gracefully...");
+  
+  // Flush all pending writes
+  console.log(`[DB] Flushing ${saveQueue.size} pending database saves...`);
+  for (const [roomId, timeoutId] of saveQueue.entries()) {
+    clearTimeout(timeoutId);
+    const room = rooms.get(roomId);
+    if (room) {
+      await RoomDatabase.saveRoom(roomId, {
+        code: room.code,
+        language: room.language,
+        input: room.input,
+      });
+    }
+  }
+  console.log("[DB] Flush complete.");
+
   io.close();
-  server.close(() => process.exit(0));
+  server.close(() => {
+    console.log("[SERVER] Stopped. Goodbye!\n");
+    process.exit(0);
+  });
 }
 
 process.on("SIGTERM", shutdown);
 process.on("SIGINT", shutdown);
 
-const port = process.env.PORT || 5000;
-
-server.listen(port, () => {
-  console.log(`Server running on port ${port}`);
+server.listen(PORT, () => {
+  console.log(`[SERVER] Running in ${process.env.NODE_ENV || 'development'} mode on port ${PORT}`);
 });
