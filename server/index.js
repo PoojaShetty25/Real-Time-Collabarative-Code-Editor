@@ -277,6 +277,52 @@ io.on("connection", (socket) => {
     console.log(`[COMPILER] Room ${roomId} requested execution for language: ${pistonLang}`);
 
     try {
+      // ── Playful Compiler Easter Eggs ──
+      const normalizedCode = (code || "").trim();
+      if (normalizedCode.includes("import gravity")) {
+        const output = [
+          "          _",
+          "        _(_)_",
+          "       (_)@(_)",
+          "         (_)",
+          "          |",
+          "        \\|/",
+          "         |",
+          "",
+          "[Easter Egg]: gravity module imported successfully.",
+          "WARNING: Gravity disabled! Please hold onto your chair! 🎈"
+        ].join("\n");
+
+        io.to(roomId).emit("codeResponse", { run: { output } });
+        return;
+      }
+
+      if (normalizedCode.includes("// make coffee") || normalizedCode.includes('const cup = "coffee"')) {
+        const output = [
+          "        (  )   (   )",
+          "         ) (     ) (",
+          "        ______  ______",
+          "       |      ||      |",
+          "       |  ☕  ||  ☕  |",
+          "       |______||______|",
+          "",
+          "[Easter Egg]: Coffee brewed! Go grab a cup! ☕"
+        ].join("\n");
+
+        io.to(roomId).emit("codeResponse", { run: { output } });
+        return;
+      }
+
+      if (normalizedCode.includes("// life")) {
+        const output = [
+          "[Easter Egg]: Computing answer to life, the universe, and everything...",
+          "Result: 42."
+        ].join("\n");
+
+        io.to(roomId).emit("codeResponse", { run: { output } });
+        return;
+      }
+
       if (PISTON_URL) {
         // Option A: Use custom Piston instance
         const headers = {};

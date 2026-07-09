@@ -81,6 +81,10 @@
    BASE STYLES
    ======================================================================== */
 
+html {
+  scroll-behavior: smooth;
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
@@ -88,20 +92,20 @@
 }
 
 body {
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   background-color: var(--bg-dark);
   color: var(--text);
   line-height: 1.5;
   font-size: 14px;
   -webkit-font-smoothing: antialiased;
-  letter-spacing: -0.012em;
+  letter-spacing: -0.015em;
   overflow-x: hidden;
 }
 
 h1, h2, h3, h4, h5, h6 {
-  font-family: 'Outfit', system-ui, sans-serif;
+  font-family: 'Space Grotesk', system-ui, sans-serif;
   font-weight: 700;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.03em;
   color: var(--text);
 }
 
@@ -262,7 +266,7 @@ html, body, #root {
 }
 
 .nav-left .nav-logo {
-  font-family: 'Outfit', sans-serif;
+  font-family: 'Space Grotesk', sans-serif;
   font-size: 18px;
   font-weight: 700;
   color: var(--text);
@@ -356,7 +360,7 @@ html, body, #root {
 }
 
 .hero-title {
-  font-family: 'Outfit', sans-serif;
+  font-family: 'Space Grotesk', sans-serif;
   font-size: 44px;
   font-weight: 700;
   line-height: 1.1;
@@ -431,7 +435,7 @@ html, body, #root {
 
 .code-preview-body {
   padding: 20px;
-  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-family: 'JetBrains Mono', monospace;
   font-size: 12px;
   line-height: 1.6;
   color: var(--text-secondary);
@@ -455,7 +459,7 @@ html, body, #root {
   flex-direction: column;
 }
 .stat-value {
-  font-family: 'Outfit', sans-serif;
+  font-family: 'Space Grotesk', sans-serif;
   font-size: 24px;
   font-weight: 700;
   color: var(--text);
@@ -482,7 +486,7 @@ html, body, #root {
   color: var(--text-muted);
 }
 .section-title {
-  font-family: 'Outfit', sans-serif;
+  font-family: 'Space Grotesk', sans-serif;
   font-size: 28px;
   font-weight: 700;
   letter-spacing: -0.03em;
@@ -550,7 +554,7 @@ html, body, #root {
   flex-direction: column;
 }
 .step-num {
-  font-family: 'Outfit', sans-serif;
+  font-family: 'Space Grotesk', sans-serif;
   font-size: 32px;
   font-weight: 700;
   color: var(--text-muted);
@@ -597,7 +601,7 @@ html, body, #root {
   flex: 1.2;
 }
 .join-info-title {
-  font-family: 'Outfit', sans-serif;
+  font-family: 'Space Grotesk', sans-serif;
   font-size: 28px;
   font-weight: 700;
   letter-spacing: -0.03em;
@@ -639,7 +643,7 @@ html, body, #root {
   gap: 20px;
 }
 .join-heading {
-  font-family: 'Outfit', sans-serif;
+  font-family: 'Space Grotesk', sans-serif;
   font-size: 18px;
   font-weight: 700;
   letter-spacing: -0.02em;
@@ -717,7 +721,7 @@ html, body, #root {
   gap: 16px;
 }
 .footer-logo {
-  font-family: 'Outfit', sans-serif;
+  font-family: 'Space Grotesk', sans-serif;
   font-size: 16px;
   font-weight: 700;
   display: flex;
@@ -824,7 +828,7 @@ html, body, #root {
 }
 
 .header-logo {
-  font-family: 'Outfit', sans-serif;
+  font-family: 'Space Grotesk', sans-serif;
   font-size: 15px;
   font-weight: 700;
   letter-spacing: -0.04em;
@@ -856,7 +860,7 @@ html, body, #root {
   color: var(--text-muted);
 }
 .header-room-id {
-  font-family: monospace;
+  font-family: 'JetBrains Mono', monospace;
   font-size: 11px;
   background-color: var(--surface-1);
   border: 1px solid var(--border);
@@ -1029,7 +1033,7 @@ html, body, #root {
 }
 
 .room-id-display {
-  font-family: monospace;
+  font-family: 'JetBrains Mono', monospace;
   font-size: 11px;
   background-color: var(--bg-elevated);
   border: 1px solid var(--border);
@@ -1175,7 +1179,7 @@ html, body, #root {
   border: none;
   outline: none;
   resize: none;
-  font-family: monospace;
+  font-family: 'JetBrains Mono', monospace;
   font-size: 11px;
   padding: 8px 12px;
   color: var(--text-secondary);
@@ -1291,4 +1295,55 @@ html, body, #root {
 }
 .animate-spin {
   animation: spin 1s linear infinite;
+}
+
+/* Logo spin Easter egg */
+.spin-animation {
+  animation: logo-spin-animation 1s cubic-bezier(0.25, 1, 0.5, 1) forwards;
+}
+
+@keyframes logo-spin-animation {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* Floating system notification banner styling */
+.easter-egg-banner {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  background-color: var(--bg-panel);
+  border: 1px solid var(--success);
+  border-radius: var(--radius);
+  padding: 12px 18px;
+  color: var(--success);
+  box-shadow: var(--shadow-lg);
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  z-index: 9999;
+  animation: slide-in-bottom 0.3s cubic-bezier(0.25, 1, 0.5, 1) forwards;
+}
+
+@keyframes slide-in-bottom {
+  from { transform: translateY(100px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+.neon-glow-active {
+  animation: neon-glow-pulse 2s infinite alternate;
+}
+
+@keyframes neon-glow-pulse {
+  from {
+    border-color: var(--success);
+    box-shadow: 0 0 5px rgba(16, 185, 129, 0.2);
+  }
+  to {
+    border-color: #3b82f6;
+    box-shadow: 0 0 20px rgba(59, 130, 246, 0.4);
+  }
 }

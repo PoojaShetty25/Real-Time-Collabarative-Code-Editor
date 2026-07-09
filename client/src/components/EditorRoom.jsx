@@ -47,6 +47,22 @@ export default function EditorRoom() {
   const [running, setRunning] = useState(false);
   const [copyMsg, setCopyMsg] = useState("");
 
+  const [logoClicks, setLogoClicks] = useState(0);
+  const [easterEggActive, setEasterEggActive] = useState(false);
+
+  const handleLogoClick = (e) => {
+    e.stopPropagation(); // Avoid leaving room
+    setLogoClicks((prev) => {
+      const next = prev + 1;
+      if (next >= 7) {
+        setEasterEggActive(true);
+        setTimeout(() => setEasterEggActive(false), 5000);
+        return 0;
+      }
+      return next;
+    });
+  };
+
   const editorRef = useRef(null);
   const lastKnownCode = useRef("// start coding here\n");
   const runTimeoutRef = useRef(null);
@@ -163,7 +179,7 @@ export default function EditorRoom() {
     runTimeoutRef.current = setTimeout(() => {
       setRunning(false);
       setOutPut("Error: execution timed out. Please try again.");
-    }, 15000);
+    }, 35000);
 
     safeEmit("compileCode", {
       code: editorRef.current?.getValue() ?? "",
@@ -182,8 +198,12 @@ export default function EditorRoom() {
       <header className="editor-header">
         <div className="header-left">
           <span className="header-logo" onClick={leaveRoom}>
-            <span className="logo-mark">&lt;/&gt;</span>
-            Edito<span style={{ color: "var(--success)" }}>.</span>
+            <span className={`logo-mark ${easterEggActive ? "spin-animation" : ""}`}>&lt;/&gt;</span>
+            Edito<span 
+              onClick={handleLogoClick}
+              style={{ color: "var(--success)", cursor: "pointer", display: "inline-block", padding: "0 2px" }}
+              title={logoClicks > 0 ? `${7 - logoClicks} clicks left...` : undefined}
+            >.</span>
           </span>
           <span className="header-sep" />
           <span className="header-room-label">Room</span>
@@ -386,6 +406,11 @@ export default function EditorRoom() {
         <span className="status-item">{langLabel[language]}</span>
         <span className="status-item">{users.length} user{users.length !== 1 ? "s" : ""} online</span>
       </footer>
+      {easterEggActive && (
+        <div className="easter-egg-banner">
+          <span>🎮 Easter Egg Activated! gravity & coffee cheats unlocked.</span>
+        </div>
+      )}
     </div>
   );
 }
