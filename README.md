@@ -120,7 +120,7 @@ EDITO/
 ### 1) Clone the repo
 
 ```bash
-git clone https://github.com/Mayuurrr/Edito.git
+git clone https://github.com/PoojaShetty25/Real-Time-Collabarative-Code-Editor.git
 cd edito
 ```
 
